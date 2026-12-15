@@ -102,7 +102,7 @@ against the Altruon API and walks you through anything that's missing.
 |---|---|
 | `ALTRUON_SECRET_KEY` / `ALTRUON_PUBLISHABLE_KEY` | Altruon Dashboard → Developers → API Keys |
 | `ALTRUON_DOMAIN` | Your tenant domain, e.g. `mycompany.sandbox.altruon.io` (bare tenant name works too) |
-| `BILLING_CONNECTION_ID` | Dashboard → Integrations → Billing Providers (UUID of the connection) |
+| `BILLING_CONNECTION_ID` | Dashboard → Settings → Billing Platforms, "Connection ID" (Altruon Billing: also on Settings → Altruon Billing) |
 | `PLAN_ID` | The plan's item-price id at your billing provider (e.g. a Stripe price id) |
 | `ADDON_IDS` | Optional, comma-separated recurring addon item-price ids |
 | `CURRENCY` | ISO 4217 code that exists on the plan price |

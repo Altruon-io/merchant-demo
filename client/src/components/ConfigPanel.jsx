@@ -193,7 +193,7 @@ export default function ConfigPanel() {
                     >
                       Altruon dashboard
                     </a>{" "}
-                    under Integrations → Billing Providers.
+                    under Settings → Billing Platforms ("Connection ID").
                   </span>
                 </div>
 

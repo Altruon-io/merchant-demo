@@ -171,7 +171,7 @@ router.post("/validate", async (req, res) => {
   push("domain", "Altruon domain configured", Boolean(env.tenant),
     env.tenant ? "" : "Set ALTRUON_DOMAIN in server/.env (e.g. mycompany.sandbox.altruon.io)");
   push("billingConnectionId", "Billing connection id set", Boolean(cfg.billingConnectionId),
-    cfg.billingConnectionId ? "" : "Set BILLING_CONNECTION_ID (Dashboard → Integrations → Billing Providers)");
+    cfg.billingConnectionId ? "" : "Set BILLING_CONNECTION_ID (Dashboard → Settings → Billing Platforms, 'Connection ID')");
   push("planId", "Plan id set", Boolean(cfg.planId),
     cfg.planId ? "" : "Set PLAN_ID to an item price id from your billing provider");
 
