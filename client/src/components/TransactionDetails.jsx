@@ -100,9 +100,14 @@ const Item = ({ label, children, wide }) => (
   </div>
 );
 
-/** Capitalized platform name for link labels ("stripe" → "Stripe"). */
+/** Display name for a billing platform ("stripe" → "Stripe", "altruon_billing" → "Altruon Billing"). */
 const platformLabel = (name) =>
-  name ? name.charAt(0).toUpperCase() + name.slice(1) : "billing provider";
+  name
+    ? name
+        .split("_")
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(" ")
+    : "billing provider";
 
 export default function TransactionDetails({ details }) {
   const { transaction, customer, invoice, subscription } = details || {};
@@ -170,7 +175,7 @@ export default function TransactionDetails({ details }) {
             <CopyableId value={customer.idAtBillingPlatform} />
           </Item>
           <Item label="Billing platform">
-            <span className="td-value capitalize">{customer.billingPlatform || "—"}</span>
+            <span className="td-value">{customer.billingPlatform ? platformLabel(customer.billingPlatform) : "—"}</span>
           </Item>
         </Section>
       )}
@@ -219,6 +224,16 @@ export default function TransactionDetails({ details }) {
           <Item label="Subscription ID">
             <CopyableId value={subscription.idAtBillingPlatform} />
           </Item>
+          {subscription.status && (
+            <Item label="Status">
+              <span className="td-value capitalize">{subscription.status}</span>
+            </Item>
+          )}
+          {subscription.trialEnd && (
+            <Item label="Trial ends">
+              <span className="td-value">{formatDate(subscription.trialEnd)}</span>
+            </Item>
+          )}
           <Item label="Next billing date">
             <span className="td-value">{formatDate(subscription.nextBillingDate)}</span>
           </Item>
