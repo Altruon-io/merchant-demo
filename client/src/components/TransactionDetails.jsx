@@ -109,7 +109,11 @@ const platformLabel = (name) =>
         .join(" ")
     : "billing provider";
 
-export default function TransactionDetails({ details }) {
+/**
+ * `oneTime`: a one-time payment's customer lives in Altruon only (no billing
+ * platform), so show its Altruon id, name and email instead.
+ */
+export default function TransactionDetails({ details, oneTime = false }) {
   const { transaction, customer, invoice, subscription } = details || {};
 
   const iconProps = { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none" };
@@ -165,18 +169,39 @@ export default function TransactionDetails({ details }) {
             </svg>
           }
           action={
-            <ExternalLink
-              url={customer.urlAtBilling}
-              label={`View in ${platformLabel(customer.billingPlatform)}`}
-            />
+            oneTime ? null : (
+              <ExternalLink
+                url={customer.urlAtBilling}
+                label={`View in ${platformLabel(customer.billingPlatform)}`}
+              />
+            )
           }
         >
+          {oneTime ? (
+            <>
+              <Item label="Altruon customer ID">
+                <CopyableId value={customer.id} />
+              </Item>
+              <Item label="Name">
+                <span className="td-value">{customer.customerName || "—"}</span>
+              </Item>
+              <Item label="Email">
+                <span className="td-value">{customer.email || "—"}</span>
+              </Item>
+              <Item label="Billing platform">
+                <span className="td-value">None (one-time payment)</span>
+              </Item>
+            </>
+          ) : (
+          <>
           <Item label="Customer ID">
             <CopyableId value={customer.idAtBillingPlatform} />
           </Item>
           <Item label="Billing platform">
             <span className="td-value">{customer.billingPlatform ? platformLabel(customer.billingPlatform) : "—"}</span>
           </Item>
+          </>
+          )}
         </Section>
       )}
 

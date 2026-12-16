@@ -41,6 +41,7 @@ panel — so prospects see *their* checkout, not ours.
 | **Result page** | Status hero + transaction report with **deep links into your payment gateway and billing provider dashboards** |
 | **Setup gate** | Validates your credentials against the Altruon API on startup and tells you exactly what to fix |
 | **Config panel** | Change billing connection, plan, addons, currency, and storefront branding live — no restart |
+| **One-time ecom store** (`/ecom`) | A runner-gear basket paid by card as a one-time payment, with a live view of the session API call you can edit and resend. See [One-time payments demo](#one-time-payments-demo-ecom) |
 
 ## Architecture
 
@@ -111,6 +112,95 @@ against the Altruon API and walks you through anything that's missing.
 > while the estimate endpoint path calls it `billingConnectionId`. They are the
 > same UUID — this demo uses one config value for both.
 
+## One-time payments demo (`/ecom`)
+
+A second storefront, **RunLab**, sells a small basket of runner gear (running shoes,
+a GPS watch and two fitness bands) as a **one-time payment**. It does not use a
+billing provider or a plan. It is separate from the subscription checkout at `/`,
+which stays unchanged.
+
+Open <http://localhost:3030/ecom>.
+
+**Before you start:** one-time payments must be enabled for your Altruon site
+(ask your Altruon contact), and a card gateway must be routed for
+your `CURRENCY`. `BILLING_CONNECTION_ID` and `PLAN_ID` are not used here, and the
+setup gate does not run on `/ecom`.
+
+### How it works
+
+1. The basket is hard-coded in `server/src/ecomBasket.js`. The page loads it from
+   `GET /api/ecom/basket` and displays it, so you control the product UI.
+2. `POST /api/ecom/session` sends **the same basket** to
+   `POST /api/session/v1/create`:
+
+   ```json
+   {
+     "type": "onetime",
+     "paymentData": { "currency": "USD", "paymentMethod": "card" },
+     "basketItems": [
+       {
+         "name": "Stride Pro running shoes",
+         "unitAmount": 13900,
+         "quantity": 1,
+         "imageUrl": "https://images.unsplash.com/…",
+         "sku": "RL-SHOE-STRIDE-42"
+       }
+     ],
+     "tax": { "mode": "included", "rate": 20, "label": "VAT" }
+   }
+   ```
+
+   - Amounts are in minor units (cents). Altruon calculates the total and tax
+     from the basket, so the session's amount always matches the items.
+   - `tax.mode` is `included` (the prices already contain tax) or `excluded`
+     (tax is added on top). `rate` is a percentage.
+   - `imageUrl` must be `https`.
+   - There is no `billingPlatformId` and no `billingData`.
+3. The SDK renders the component with **cards only**. On **Pay**, the
+   shopper's name, email and addresses are sent with `setCustomer` and
+   `setAddresses`, then `processPaymentAndSubscription()` charges the card.
+4. `/ecom/result?trx_id=…` shows the outcome, the basket that was charged and the
+   Altruon customer ID.
+
+### Fast checkout with a saved card
+
+Add `?customerId=<Altruon customer UUID>` to the URL, for example
+`/ecom?customerId=4ecdec8d-…`. The ID is passed in the session call, and the
+component lists that customer's saved cards so they can pay in one click.
+
+After a payment, the result page has a **Buy again as this customer** link that
+does this for you. The customer must have saved a card in an earlier payment, by
+ticking "Save my card".
+
+### See and edit the API call
+
+Click **View API call** at the top of the page. A side panel shows the exact
+request the demo server sent to Altruon (secret key masked) and Altruon's
+response.
+
+- Click **Edit request**, change anything (quantities, prices, tax mode or rate,
+  currency, `customerId`…), then **Send & reload checkout**. The component is
+  rebuilt from the new session, and the order summary follows the edited basket.
+- If Altruon rejects the request, its error code and message appear in the
+  **Response** tab, which is useful for showing validation.
+- **Reset to default** returns to the hard-coded basket.
+
+To change the basket permanently, edit `server/src/ecomBasket.js`.
+
+### Running against a hosted sandbox from localhost
+
+The sandbox API rejects any request that contains `localhost` or `127.0.0.1`
+(HTTP 403). So when the demo runs locally against a hosted API, `/ecom` leaves
+out `redirectUrl`.
+
+Normal card payments are not affected, but a payment that needs a 3-D Secure
+redirect will not come back to the result page. To fix this, expose the demo
+through a tunnel (ngrok, cloudflared…) and set its public URL in `server/.env`:
+
+```bash
+DEMO_PUBLIC_URL=https://your-tunnel.example.com
+```
+
 ## Re-branding the storefront
 
 Two ways:
@@ -128,6 +218,8 @@ Two ways:
 server/
   src/altruonClient.js   ← the only code that talks to Altruon with the secret key
   src/routes.js          ← /api/config /api/validate /api/estimate /api/session /api/transactions/:id
+                           /api/ecom/basket /api/ecom/session
+  src/ecomBasket.js      ← the hard-coded one-time basket and tax settings
 client/src/
   context/DemoConfigContext.jsx  ← .env defaults + config-panel overrides (merged)
   components/SetupGate.jsx       ← startup credential validation checklist
@@ -137,6 +229,9 @@ client/src/
   components/QrOverlay.jsx       ← scan-to-pay popup (onActionRequired: QR_CODE)
   pages/CheckoutPage.jsx         ← the full SDK integration walkthrough
   pages/ResultPage.jsx           ← /result?trx_id=… transaction report
+  pages/EcomCheckoutPage.jsx     ← /ecom one-time basket checkout (cards only)
+  pages/EcomResultPage.jsx       ← /ecom/result?trx_id=… one-time payment report
+  components/ApiCallPanel.jsx    ← "View API call" panel: see, edit and resend the session request
 ```
 
 Every file is heavily commented — the code is meant to be read.
@@ -153,10 +248,14 @@ npm start       # Express serves the API and the built frontend on :4242
 | Symptom | Likely cause |
 |---|---|
 | Setup gate: *"Altruon rejected the secret key (401)"* | Wrong `ALTRUON_SECRET_KEY`, or the key belongs to a different tenant than `ALTRUON_DOMAIN` |
+| Setup gate: *"Billing connection found on this tenant"* fails | The key is fine, but `BILLING_CONNECTION_ID` belongs to another tenant (for example a local setup) or isn't active. Copy the Connection ID from this tenant's dashboard |
 | Setup gate: *"Could not reach the Altruon API"* | Typo in `ALTRUON_DOMAIN` (use `mycompany.sandbox.altruon.io`) |
 | *"session creation failed (4xx)"* | `BILLING_CONNECTION_ID` / `PLAN_ID` don't exist, or `CURRENCY` isn't available on the plan price |
 | Estimate loads but payment fails immediately | No payment gateway routed for the currency/method — check Dashboard → Routing |
 | Payment form doesn't appear | The SDK script (`cdn.altruon.io`) may be blocked; check the browser console |
+| `/ecom`: session creation fails | One-time payments are not enabled for the site, or no card gateway is routed for `CURRENCY`. Open **View API call** → **Response** to see Altruon's error |
+| `/ecom`: saved cards don't show with `?customerId=` | The customer has no saved card yet, or the card routing for the currency doesn't use the Altruon vault |
+| HTML 403 from a hosted sandbox | The request contains `localhost` (see [Running against a hosted sandbox from localhost](#running-against-a-hosted-sandbox-from-localhost)) |
 
 ## Security checklist (for your real integration)
 

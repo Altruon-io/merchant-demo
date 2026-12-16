@@ -24,6 +24,7 @@ async function handleResponse(response) {
     const error = new Error(message);
     error.status = response.status;
     error.details = data?.details;
+    error.body = data; // full error body (e.g. the echoed request of /api/ecom/session)
     throw error;
   }
   return data;
@@ -115,4 +116,34 @@ export async function createCheckoutSession({
  */
 export async function fetchTransaction(transactionId) {
   return handleResponse(await fetch(`/api/transactions/${encodeURIComponent(transactionId)}`));
+}
+
+/* ── One-time payments (/ecom storefront) ─────────────────────────────── */
+
+/** The hard-coded basket, its tax and totals (minor units). */
+export async function fetchEcomBasket({ currency } = {}) {
+  const query = currency ? `?currency=${encodeURIComponent(currency)}` : "";
+  return handleResponse(await fetch(`/api/ecom/basket${query}`));
+}
+
+/**
+ * Create a one-time (type "onetime") session for that basket, scoped to
+ * cards. `customerId` (optional) lets the checkout offer that customer's
+ * saved cards. Returns { sessionId, amount, currency, availablePaymentMethods }.
+ */
+export async function createEcomSession({ customer, customerId, branding, overrides, payload }) {
+  return handleResponse(
+    await fetch("/api/ecom/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        customer,
+        customerId,
+        branding,
+        overrides,
+        payload, // an edited session body from the "View API call" panel, sent as-is
+        redirectUrl: `${window.location.origin}/ecom/result`,
+      }),
+    })
+  );
 }
