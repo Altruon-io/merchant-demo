@@ -139,3 +139,11 @@
   background: color-mix(in srgb, var(--sf-primary) 10%, white);
   border: 1px solid color-mix(in srgb, var(--sf-primary) 25%, white);
 }
+
+/* Next step under a failed session ("ask Altruon to enable…"). */
+.ecom-error-help {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+  opacity: 0.9;
+}

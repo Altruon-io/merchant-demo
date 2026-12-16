@@ -314,6 +314,7 @@ router.post("/session", async (req, res) => {
     req.body || {};
   const cfg = resolveCheckoutConfig(overrides);
   const addressPayload = buildBillingAddressPayload(country, billingAddress);
+  const effectiveRedirectUrl = demoRedirectUrl(redirectUrl, "/result");
 
   try {
     const data = await createSession({
@@ -323,7 +324,8 @@ router.post("/session", async (req, res) => {
       },
       // After a redirect flow (3-D Secure, bank login, ...) Altruon returns
       // the shopper to this URL with ?trx_id=<transaction id> appended.
-      redirectUrl,
+      // Left out when running on localhost against a hosted API (see demoRedirectUrl).
+      ...(effectiveRedirectUrl ? { redirectUrl: effectiveRedirectUrl } : {}),
       billingData: {
         billingPlatformId: cfg.billingConnectionId,
         lineItems: buildLineItems(cfg),
@@ -415,19 +417,31 @@ router.get("/ecom/basket", (req, res) => {
  * Hosted Altruon environments don't accept requests that contain localhost
  * or 127.0.0.1 (403), so a localhost demo talking to sandbox can't send its
  * own address. Set DEMO_PUBLIC_URL (e.g. a tunnel
- * URL) to send a reachable one; otherwise the redirect URL is left out
- * (it is optional for embedded one-time sessions). Against a local Altruon
- * backend the localhost URL is fine and is kept.
+ * URL) to send a reachable one: the page path is kept and only the host is
+ * swapped. Otherwise the redirect URL is left out (it is optional for
+ * embedded sessions). Against a local Altruon backend the localhost URL is
+ * fine and is kept.
+ *
+ * @param {string|undefined} requested URL the browser asked for
+ * @param {string} fallbackPath        page to use with DEMO_PUBLIC_URL when none was asked for
  */
-function ecomRedirectUrl(requested) {
+function demoRedirectUrl(requested, fallbackPath) {
   const publicUrl = (process.env.DEMO_PUBLIC_URL || "").trim().replace(/\/+$/, "");
-  if (publicUrl) return `${publicUrl}/ecom/result`;
+  if (publicUrl) {
+    let path = fallbackPath;
+    try {
+      if (requested) path = new URL(requested).pathname;
+    } catch {
+      /* not a URL: keep the fallback */
+    }
+    return `${publicUrl}${path}`;
+  }
   if (!requested) return undefined;
   const { apiBaseUrl } = getConfig();
   const isLocal = (url) => /^https?:\/\/(localhost|127\.0\.0\.1|[^/]*\.localhost\.internal)(:|\/|$)/i.test(url || "");
   if (isLocal(requested) && !isLocal(apiBaseUrl)) {
     console.warn(
-      "[ecom] redirectUrl omitted: hosted Altruon environments don't accept localhost URLs. Set DEMO_PUBLIC_URL to send one."
+      "[demo] redirectUrl omitted: hosted Altruon environments don't accept localhost URLs. Set DEMO_PUBLIC_URL to send one."
     );
     return undefined;
   }
@@ -437,7 +451,7 @@ function ecomRedirectUrl(requested) {
 /*
  * POST /api/ecom/session — create the one-time checkout session.
  *
- * Body: { customer?, customerId?, redirectUrl, branding?, overrides?, payload? }
+ * Body: { customer?, customerId?, paymentMethod?, redirectUrl, branding?, overrides?, payload? }
  * Response: { sessionId, amount, currency, availablePaymentMethods, request, response }
  *
  * customerId: an Altruon customer (from an earlier one-time payment). With it,
@@ -453,18 +467,21 @@ function ecomRedirectUrl(requested) {
  * the card form only.
  */
 router.post("/ecom/session", async (req, res) => {
-  const { customer, customerId, redirectUrl, branding, overrides, payload } = req.body || {};
+  const { customer, customerId, paymentMethod, redirectUrl, branding, overrides, payload } = req.body || {};
   const cfg = resolveCheckoutConfig(overrides);
 
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (customerId && !UUID.test(String(customerId).trim())) {
     return res.status(400).json({ error: "customerId must be an Altruon customer UUID." });
   }
+  if (paymentMethod !== undefined && !/^[a-z_]{2,32}$/.test(String(paymentMethod))) {
+    return res.status(400).json({ error: "paymentMethod must be a payment method name, e.g. card or googlepay." });
+  }
   if (payload !== undefined && (payload === null || typeof payload !== "object" || Array.isArray(payload))) {
     return res.status(400).json({ error: "payload must be a JSON object (the session creation body)." });
   }
 
-  const effectiveRedirectUrl = ecomRedirectUrl(redirectUrl);
+  const effectiveRedirectUrl = demoRedirectUrl(redirectUrl, "/ecom/result");
 
   const customerData = Object.fromEntries(
     Object.entries({
@@ -477,7 +494,9 @@ router.post("/ecom/session", async (req, res) => {
   const body = payload ?? {
     type: "onetime",
     ...(customerId ? { customerId: String(customerId).trim() } : {}),
-    paymentData: { currency: cfg.currency, paymentMethod: "card" },
+    // No paymentMethod → Altruon lists every method routed for one-time payments
+    // (discovery). With one, the session and its component show only that method.
+    paymentData: { currency: cfg.currency, ...(paymentMethod ? { paymentMethod } : {}) },
     // The exact basket the storefront shows (see ecomBasket.js).
     basketItems: ECOM_BASKET_ITEMS,
     tax: ECOM_TAX,

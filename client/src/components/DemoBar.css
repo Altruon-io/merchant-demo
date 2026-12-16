@@ -1,0 +1,117 @@
+/* DemoBar — Altruon-branded demo chrome above the merchant storefront. */
+
+.demo-bar {
+  background: var(--at-navy);
+  color: #fff;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.demo-bar-inner {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 8px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.demo-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.demo-bar-logo img {
+  display: block;
+  height: 16px;
+}
+
+.demo-bar-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--at-green-light);
+  background: rgba(1, 171, 75, 0.16);
+  border: 1px solid rgba(123, 229, 170, 0.25);
+}
+
+/* Segmented control: Subscription | One-time */
+.demo-switch {
+  display: inline-flex;
+  padding: 3px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.demo-switch-option {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.7);
+  text-decoration: none;
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+
+.demo-switch-option:hover {
+  color: #fff;
+}
+
+.demo-switch-option.active {
+  background: var(--at-green);
+  color: #fff;
+  box-shadow: 0 1px 6px rgba(1, 171, 75, 0.35);
+}
+
+.demo-bar-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Demo tools restyled for the dark bar. */
+.demo-bar .sandbox-fill-btn,
+.demo-bar .api-call-btn {
+  height: 30px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.demo-bar .sandbox-fill-btn {
+  border: 1px dashed rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.1);
+  color: #fde68a;
+}
+
+.demo-bar .sandbox-fill-btn:hover:not(:disabled) {
+  background: rgba(251, 191, 36, 0.18);
+  border-color: rgba(251, 191, 36, 0.8);
+}
+
+.demo-bar .api-call-btn {
+  border: 1px solid rgba(123, 229, 170, 0.4);
+  background: rgba(1, 171, 75, 0.14);
+  color: #d1fae5;
+}
+
+.demo-bar .api-call-btn:hover {
+  background: rgba(1, 171, 75, 0.26);
+}
+
+@media (max-width: 640px) {
+  .demo-bar-inner {
+    padding: 8px 16px;
+  }
+  .demo-bar-tag {
+    display: none;
+  }
+}

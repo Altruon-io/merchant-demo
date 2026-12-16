@@ -38,6 +38,7 @@ import { formatMoney } from "../utils/money.js";
 import { basketTotals } from "../utils/basketTotals.js";
 import { extractTransactionId } from "../utils/transactionId.js";
 import { isSandboxEnvironment } from "../utils/testFixtures.js";
+import DemoBar from "../components/DemoBar.jsx";
 import {
   postalRuleFor,
   toSdkBillingAddress,
@@ -67,6 +68,11 @@ const COUNTRIES = [
   { code: "US", name: "United States" },
 ];
 
+/** How each method Altruon returns is named in our selector. */
+const METHOD_LABELS = { card: "Card", googlepay: "Google Pay" };
+const methodLabel = (method) =>
+  METHOD_LABELS[method] || String(method).replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+
 const EMPTY_ADDRESS = { street: "", number: "", city: "", state: "", zipCode: "" };
 
 /** Store header brand: RunLab by default, the merchant's brand when customized. */
@@ -83,6 +89,29 @@ export function EcomBrand({ brand, store }) {
       {store?.tagline && <span className="ecom-brand-tagline">{store.tagline}</span>}
     </div>
   );
+}
+
+/**
+ * Turn a failed session-create into a next step the developer can act on.
+ * Altruon's own message is shown as well; this adds where to fix it.
+ */
+function explainSessionError(err, serverConfig, currency) {
+  const code = err?.body?.response?.code || err?.body?.details?.code;
+  const status = err?.body?.upstreamStatus ?? err?.status;
+  const site = serverConfig?.tenant ? `the "${serverConfig.tenant}" site` : "your site";
+  if (code === "ONE_TIME_PAYMENTS_DISABLED") {
+    return `One-time payments aren't enabled for ${site} yet. Ask your Altruon contact to enable them.`;
+  }
+  if (status === 422 && /routing/i.test(err?.message || "")) {
+    return `Route card payments in ${currency || "this currency"} to a gateway in the Altruon dashboard (Routing), then retry.`;
+  }
+  if (status === 401) {
+    return "Check ALTRUON_SECRET_KEY and ALTRUON_DOMAIN in server/.env, then restart the demo server.";
+  }
+  if (err?.body?.request) {
+    return "Open View API call to see the exact request and Altruon's response.";
+  }
+  return null;
 }
 
 export default function EcomCheckoutPage() {
@@ -107,6 +136,12 @@ export default function EcomCheckoutPage() {
   /* ── Session / SDK ──────────────────────────────────────────────────── */
   const [sessionId, setSessionId] = useState(null);
   const [chargedAmount, setChargedAmount] = useState(null); // { amount, currency } from Altruon
+  const [sessionHelp, setSessionHelp] = useState(null); // what to do when the session fails
+  // Payment methods routed for this basket (learnt from a first, unscoped session) and the
+  // shopper's choice. Each choice gets its own session, so the component shows only that method.
+  const [availableMethods, setAvailableMethods] = useState(null);
+  const [selectedMethod, setSelectedMethod] = useState(null);
+  const methodsRef = useRef(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [sessionError, setSessionError] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -141,6 +176,7 @@ export default function EcomCheckoutPage() {
 
     setSessionLoading(true);
     setSessionError(null);
+    setSessionHelp(null);
     setSessionId(null);
     setChargedAmount(null);
 
@@ -148,12 +184,28 @@ export default function EcomCheckoutPage() {
       // Step 2 — our backend creates the one-time session (secret key).
       const session = await createEcomSession({
         customerId: customerId || undefined,
+        paymentMethod: selectedMethod || undefined,
         branding: { primaryColor: accent },
         overrides: checkoutOverrides,
         payload: customPayload || undefined,
       });
       if (!isCurrent()) return;
       setApiCall({ request: session.request, response: session.response, failed: false });
+
+      // Method discovery (first session only, and not for an edited body): learn what is
+      // routed. With 2+ methods, pre-select Card and stop here: the effect re-runs and
+      // creates a session scoped to it.
+      if (methodsRef.current === null && !customPayload) {
+        const unique = [
+          ...new Set((session.availablePaymentMethods || []).map((m) => m.payment_method).filter(Boolean)),
+        ];
+        methodsRef.current = unique;
+        setAvailableMethods(unique);
+        if (!selectedMethod && unique.length > 1) {
+          setSelectedMethod(unique.includes("card") ? "card" : unique[0]);
+          return;
+        }
+      }
 
       setSessionId(session.sessionId);
       setChargedAmount({ amount: session.amount, currency: session.currency });
@@ -177,6 +229,7 @@ export default function EcomCheckoutPage() {
     } catch (err) {
       if (!isCurrent()) return;
       setSessionError(err.message || "Could not initialize the checkout.");
+      setSessionHelp(explainSessionError(err, serverConfig, checkout.currency));
       // Altruon refused the (possibly edited) body: show the call and its error in the panel.
       if (err.body?.request) {
         setApiCall({ request: err.body.request, response: err.body.response ?? err.body, failed: true });
@@ -185,7 +238,7 @@ export default function EcomCheckoutPage() {
       if (isCurrent()) setSessionLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverConfig, accent, customerId, customPayload, JSON.stringify(checkoutOverrides)]);
+  }, [serverConfig, accent, customerId, customPayload, selectedMethod, JSON.stringify(checkoutOverrides)]);
 
   useEffect(() => {
     initializeCheckout();
@@ -241,16 +294,8 @@ export default function EcomCheckoutPage() {
     if (!validation.ok || !sessionId || sessionLoading || isProcessing) return;
 
     const altruon = window.altruon;
-    const sdkAddress = toSdkBillingAddress(country, address);
-
     // Step 4 — sync the shopper onto the session, then charge.
-    altruon.setCustomer({
-      firstName: customer.firstName.trim(),
-      lastName: customer.lastName.trim(),
-      email: customer.email.trim(),
-      phone: customer.phone.trim() || undefined,
-    });
-    altruon.setAddresses({ billing: sdkAddress, shipping: sdkAddress });
+    giveDetailsToSdk();
 
     setIsProcessing(true);
     try {
@@ -259,6 +304,62 @@ export default function EcomCheckoutPage() {
       setIsProcessing(false);
       setFailure(err.message || "Failed to start the payment.");
     }
+  };
+
+  /** Hand the shopper's details to the SDK (kept in the browser until the next session update). */
+  function giveDetailsToSdk() {
+    const sdkAddress = toSdkBillingAddress(country, address);
+    window.altruon.setCustomer({
+      firstName: customer.firstName.trim(),
+      lastName: customer.lastName.trim(),
+      email: customer.email.trim(),
+      phone: customer.phone.trim() || undefined,
+    });
+    window.altruon.setAddresses({ billing: sdkAddress, shipping: sdkAddress });
+  }
+
+  /* ── Google Pay: the wallet button IS the pay button ───────────────────
+   * Same pattern as the subscription checkout (see CheckoutPage.jsx). The
+   * button lives in the Altruon iframe and pays from there, reading the
+   * shopper's details from the session. So our Pay button is hidden, a
+   * cover sits on the wallet button until the form is valid, and the
+   * details are pushed with updateSessionData() before it can be clicked. */
+
+  const activeMethod =
+    customPayload?.paymentData?.paymentMethod ||
+    selectedMethod ||
+    (availableMethods?.length === 1 ? availableMethods[0] : null);
+  const isWallet = activeMethod === "googlepay";
+  const [walletSyncing, setWalletSyncing] = useState(false);
+  const walletRunRef = useRef(0);
+  const walletDetailsKey = JSON.stringify({ customer, address, country });
+
+  useEffect(() => {
+    if (!isWallet || !sessionId || sessionLoading || !validation.ok) return undefined;
+    const run = ++walletRunRef.current;
+    setWalletSyncing(true);
+    const timer = setTimeout(async () => {
+      try {
+        giveDetailsToSdk();
+        await window.altruon.updateSessionData();
+      } catch (err) {
+        if (run === walletRunRef.current) {
+          setSessionError(err?.message || "Could not save your details. Please try again.");
+        }
+      } finally {
+        if (run === walletRunRef.current) setWalletSyncing(false);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isWallet, sessionId, sessionLoading, validation.ok, walletDetailsKey]);
+
+  const walletLocked = isWallet && !sessionLoading && (!validation.ok || walletSyncing);
+
+  /** Click on the cover: show the shopper what is missing. */
+  const revealMissingFields = () => {
+    setFieldErrors(validation.errors);
+    document.getElementById(Object.keys(validation.errors)[0])?.focus();
   };
 
   /** Sessions are single-use: a retry needs a fresh one. */
@@ -304,31 +405,34 @@ export default function EcomCheckoutPage() {
 
   return (
     <div className="checkout-page ecom-page" style={{ "--sf-primary": accent }}>
+      <DemoBar active="onetime">
+        {isSandbox && (
+          <button
+            type="button"
+            className="sandbox-fill-btn"
+            onClick={fillWithDummyData}
+            disabled={isProcessing}
+          >
+            Fill with dummy data
+          </button>
+        )}
+        <button
+          type="button"
+          className="api-call-btn"
+          onClick={() => setApiOpen(true)}
+          title="See the session creation call sent to Altruon"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M8 7l-5 5 5 5M16 7l5 5-5 5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          View API call
+          {customPayload && <span className="api-pill">edited</span>}
+        </button>
+      </DemoBar>
+
       <header className="checkout-header">
         <div className="checkout-header-inner">
           <div className="checkout-header-left">
-            {isSandbox && (
-              <button
-                type="button"
-                className="sandbox-fill-btn"
-                onClick={fillWithDummyData}
-                disabled={isProcessing}
-              >
-                Fill with dummy data
-              </button>
-            )}
-            <button
-              type="button"
-              className="api-call-btn"
-              onClick={() => setApiOpen(true)}
-              title="See the session creation call sent to Altruon"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M8 7l-5 5 5 5M16 7l5 5-5 5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              View API call
-              {customPayload && <span className="api-pill">edited</span>}
-            </button>
             <EcomBrand brand={brand} store={basket?.store} />
           </div>
           <span className="checkout-secure">
@@ -452,9 +556,31 @@ export default function EcomCheckoutPage() {
 
             <div className="checkout-section">
               <h4>Payment</h4>
+              {/* Our own method selector (2+ methods routed). Each choice creates a
+                  session scoped to that method. Hidden while an edited body from the
+                  API panel is in use: that body names its own method. */}
+              {!customPayload && availableMethods && availableMethods.length > 1 && (
+                <div className="method-selector" role="radiogroup" aria-label="Payment method">
+                  {availableMethods.map((method) => (
+                    <button
+                      key={method}
+                      type="button"
+                      role="radio"
+                      aria-checked={selectedMethod === method}
+                      className={`method-option${selectedMethod === method ? " selected" : ""}`}
+                      onClick={() => selectedMethod !== method && setSelectedMethod(method)}
+                      disabled={sessionLoading || isProcessing}
+                    >
+                      <span className="method-radio" />
+                      {methodLabel(method)}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {/* The SDK owns this div's children — keep it empty in React
                   (see CheckoutPage.jsx for why the spinner is a sibling). */}
-              <div className="altruon-container">
+              <div className={`altruon-container${isWallet && !sessionLoading ? " is-wallet" : ""}`}>
                 <div id="altruon-payment-container" />
                 {sessionLoading && !configError && (
                   <div className="altruon-loading" style={{ color: "var(--sf-primary)" }}>
@@ -462,10 +588,33 @@ export default function EcomCheckoutPage() {
                     <span>Loading secure payment form…</span>
                   </div>
                 )}
+                {walletLocked && (
+                  <button
+                    type="button"
+                    className="wallet-cover"
+                    onClick={validation.ok ? undefined : revealMissingFields}
+                    aria-live="polite"
+                  >
+                    {validation.ok ? (
+                      <>
+                        <span className="spinner small" />
+                        <span>Saving your details…</span>
+                      </>
+                    ) : (
+                      <>
+                        <strong>Fill in your details to pay with Google Pay</strong>
+                        <span>Email and shipping address are needed for your order.</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
               {(sessionError || configError) && (
                 <div className="error-banner">
-                  <span>{sessionError || configError}</span>
+                  <span>
+                    {sessionError || configError}
+                    {sessionHelp && <span className="ecom-error-help">{sessionHelp}</span>}
+                  </span>
                   <button className="sf-button secondary retry-inline" onClick={initializeCheckout}>
                     Retry
                   </button>
@@ -473,20 +622,24 @@ export default function EcomCheckoutPage() {
               )}
             </div>
 
-            <button className="sf-button checkout-pay" onClick={handlePay} disabled={!canPay}>
-              {isProcessing ? (
-                <span className="spinner small" />
-              ) : (
-                <>
-                  Pay
-                  {total != null && (
-                    <span className="checkout-pay-amount"> · {formatMoney(total, currency)}</span>
-                  )}
-                </>
-              )}
-            </button>
+            {!isWallet && (
+              <button className="sf-button checkout-pay" onClick={handlePay} disabled={!canPay}>
+                {isProcessing ? (
+                  <span className="spinner small" />
+                ) : (
+                  <>
+                    Pay
+                    {total != null && (
+                      <span className="checkout-pay-amount"> · {formatMoney(total, currency)}</span>
+                    )}
+                  </>
+                )}
+              </button>
+            )}
             <p className="checkout-terms">
-              One-time payment. Your card is charged once; no subscription is created.
+              {isWallet
+                ? `One-time payment of ${total != null ? formatMoney(total, currency) : "your order"}. You're charged once; no subscription is created.`
+                : "One-time payment. Your card is charged once; no subscription is created."}
             </p>
           </section>
 

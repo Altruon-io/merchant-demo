@@ -24,6 +24,7 @@ import { isValidTransactionId } from "../utils/transactionId.js";
 import TransactionDetails from "../components/TransactionDetails.jsx";
 import BrandMark from "../components/BrandMark.jsx";
 import ProcessingOverlay from "../components/ProcessingOverlay.jsx";
+import DemoBar from "../components/DemoBar.jsx";
 import "./ResultPage.css";
 
 /** Map Altruon transaction status → hero variant. */
@@ -111,6 +112,8 @@ export default function ResultPage() {
   return (
     <div className="result-page">
       {/* Same merchant-branded header as the checkout */}
+      <DemoBar active="subscription" />
+
       <header className="checkout-header">
         <div className="checkout-header-inner">
           <BrandMark brand={brand} />

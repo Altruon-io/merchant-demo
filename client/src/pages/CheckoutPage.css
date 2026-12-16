@@ -327,3 +327,48 @@
 .checkout-footer-sep {
   opacity: 0.5;
 }
+
+/* Google Pay: cover over the wallet button until the details are on the session. */
+.wallet-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 16px;
+  border: none;
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(2px);
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--sf-text-muted);
+  text-align: center;
+  cursor: pointer;
+}
+
+.wallet-cover strong {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--sf-text);
+}
+
+.wallet-cover .spinner {
+  color: var(--sf-primary);
+  margin-bottom: 4px;
+}
+
+/* Google Pay: show the wallet button on its own, without the form frame. */
+.altruon-container.is-wallet {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  min-height: 0;
+}
+
+.altruon-container.is-wallet .wallet-cover {
+  background: rgba(248, 250, 252, 0.9);
+  border-radius: var(--radius);
+}

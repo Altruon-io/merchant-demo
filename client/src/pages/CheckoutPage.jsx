@@ -38,6 +38,7 @@ import FailureModal from "../components/FailureModal.jsx";
 import ProcessingOverlay from "../components/ProcessingOverlay.jsx";
 import BrandMark from "../components/BrandMark.jsx";
 import SandboxTestCredentials from "../components/SandboxTestCredentials.jsx";
+import DemoBar from "../components/DemoBar.jsx";
 import {
   BR_STATES,
   postalRuleFor,
@@ -56,6 +57,7 @@ import "./CheckoutPage.css";
 /** Display labels for Altruon payment method identifiers. */
 const METHOD_LABELS = {
   card: "Card",
+  googlepay: "Google Pay",
   pix: "Pix",
   upi: "UPI",
   openbanking: "Open Banking",
@@ -402,22 +404,9 @@ export default function CheckoutPage() {
     if (!validation.ok || !sessionId || sessionLoading || isProcessing) return;
 
     const altruon = window.altruon;
-    const sdkBilling = toSdkBillingAddress(country, billingAddress);
-
     // Step 3 — sync the shopper's details onto the session. The SDK sends
     // them with the next session update (before the payment call).
-    altruon.setCustomer({
-      firstName: customer.firstName.trim(),
-      lastName: customer.lastName.trim(),
-      email: customer.email.trim(),
-      phone: customer.phone.trim() || undefined,
-    });
-    altruon.setAddresses({ billing: sdkBilling });
-
-    // PagBrasil (BRL) requires a CPF/CNPJ document on the payment payload.
-    if (country === "BR" || checkout.currency === "BRL") {
-      altruon.setPaymentExtra({ document: "91051605962" });
-    }
+    giveDetailsToSdk();
 
     // Step 4 — process. The outcome arrives via the callbacks above.
     setIsProcessing(true);
@@ -427,6 +416,71 @@ export default function CheckoutPage() {
       setIsProcessing(false);
       setFailure(err.message || "Failed to start the payment.");
     }
+  };
+
+  /** Hand the shopper's details to the SDK (kept in the browser until the next session update). */
+  function giveDetailsToSdk() {
+    const altruon = window.altruon;
+    altruon.setCustomer({
+      firstName: customer.firstName.trim(),
+      lastName: customer.lastName.trim(),
+      email: customer.email.trim(),
+      phone: customer.phone.trim() || undefined,
+    });
+    altruon.setAddresses({ billing: toSdkBillingAddress(country, billingAddress) });
+
+    // PagBrasil (BRL) requires a CPF/CNPJ document on the payment payload.
+    if (country === "BR" || checkout.currency === "BRL") {
+      altruon.setPaymentExtra({ document: "91051605962" });
+    }
+  }
+
+  /* ────────────────────────────────────────────────────────────────────
+   * Google Pay: the wallet button IS the pay button
+   *
+   * Google Pay's button lives inside the Altruon iframe and pays from
+   * there, so our Subscribe button is hidden for it. The payment reads the
+   * shopper's details from the session, which means they must be on the
+   * session BEFORE the shopper clicks:
+   *   - while the form is incomplete, a cover over the wallet button says
+   *     so (clicking it shows which fields are missing);
+   *   - once it is valid, we push the details with updateSessionData(),
+   *     re-pushing (debounced) on every edit; the cover stays up meanwhile.
+   * ──────────────────────────────────────────────────────────────────── */
+
+  const isWallet = activePaymentMethod === "googlepay";
+  const [walletSyncing, setWalletSyncing] = useState(false);
+  const walletRunRef = useRef(0);
+  const walletDetailsKey = JSON.stringify({ customer, billingAddress, country });
+
+  useEffect(() => {
+    if (!isWallet || !sessionId || sessionLoading || !formIsValid) return undefined;
+    const run = ++walletRunRef.current;
+    setWalletSyncing(true);
+    const timer = setTimeout(async () => {
+      try {
+        giveDetailsToSdk();
+        await window.altruon.updateSessionData();
+      } catch (err) {
+        if (run === walletRunRef.current) {
+          setSessionError(err?.message || "Could not save your details. Please try again.");
+        }
+      } finally {
+        if (run === walletRunRef.current) setWalletSyncing(false);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isWallet, sessionId, sessionLoading, formIsValid, walletDetailsKey]);
+
+  const walletLocked = isWallet && !sessionLoading && (!formIsValid || walletSyncing);
+
+  /** Click on the cover: show the shopper what is missing. */
+  const revealMissingFields = () => {
+    const validation = validateCheckoutForm({ customer, billingAddress, country, brazilLocked });
+    setFieldErrors(validation.errors);
+    const first = Object.keys(validation.errors)[0];
+    document.getElementById(first)?.focus();
   };
 
   /** Retry after a failure or cancelled redirect: fresh single-use session. */
@@ -480,19 +534,22 @@ export default function CheckoutPage() {
   return (
     <div className="checkout-page">
       {/* Merchant-branded header (MySaas by default, yours via the panel) */}
+      <DemoBar active="subscription">
+        {isSandbox && (
+          <button
+            type="button"
+            className="sandbox-fill-btn"
+            onClick={fillWithDummyData}
+            disabled={isProcessing || awaitingOutcome}
+          >
+            Fill with dummy data
+          </button>
+        )}
+      </DemoBar>
+
       <header className="checkout-header">
         <div className="checkout-header-inner">
           <div className="checkout-header-left">
-            {isSandbox && (
-              <button
-                type="button"
-                className="sandbox-fill-btn"
-                onClick={fillWithDummyData}
-                disabled={isProcessing || awaitingOutcome}
-              >
-                Fill with dummy data
-              </button>
-            )}
             <BrandMark brand={brand} />
           </div>
           <span className="checkout-secure">
@@ -728,13 +785,34 @@ export default function CheckoutPage() {
                   the two would fight over the same nodes and React would
                   crash with removeChild errors. The loading state is a
                   SIBLING for exactly that reason. */}
-              <div className="altruon-container">
+              {/* Google Pay is a single button: no frame around it. */}
+              <div className={`altruon-container${isWallet && !sessionLoading ? " is-wallet" : ""}`}>
                 <div id="altruon-payment-container" />
                 {sessionLoading && (
                   <div className="altruon-loading" style={{ color: "var(--sf-primary)" }}>
                     <div className="spinner spinner-lg" />
                     <span>Loading secure payment form…</span>
                   </div>
+                )}
+                {walletLocked && (
+                  <button
+                    type="button"
+                    className="wallet-cover"
+                    onClick={formIsValid ? undefined : revealMissingFields}
+                    aria-live="polite"
+                  >
+                    {formIsValid ? (
+                      <>
+                        <span className="spinner small" />
+                        <span>Saving your details…</span>
+                      </>
+                    ) : (
+                      <>
+                        <strong>Fill in your details to pay with Google Pay</strong>
+                        <span>Email and billing address are needed for your subscription.</span>
+                      </>
+                    )}
+                  </button>
                 )}
               </div>
 
@@ -748,6 +826,7 @@ export default function CheckoutPage() {
               )}
             </div>
 
+            {!isWallet && (
             <button className="sf-button checkout-pay" onClick={handlePay} disabled={!canPay}>
               {isProcessing ? (
                 <span className="spinner small" />
@@ -763,9 +842,10 @@ export default function CheckoutPage() {
                 </>
               )}
             </button>
+            )}
 
             <p className="checkout-terms">
-              By subscribing you agree to the {brand.displayName} terms of service. Your
+              {isWallet ? "By paying with Google Pay you agree to" : "By subscribing you agree to"} the {brand.displayName} terms of service. Your
               subscription renews automatically — cancel anytime.
             </p>
           </section>

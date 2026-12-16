@@ -1,0 +1,86 @@
+/* EcomNextSteps — developer guidance card on /ecom/result, in Altruon colours. */
+
+.ecom-next {
+  padding: 22px 24px;
+  border-left: 3px solid var(--at-green);
+}
+
+.ecom-next-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.ecom-next-head h3 {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--at-navy);
+}
+
+.ecom-next-tag {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--at-green-dark);
+  background: color-mix(in srgb, var(--at-green) 12%, white);
+  border: 1px solid color-mix(in srgb, var(--at-green) 25%, transparent);
+}
+
+.ecom-next-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ecom-next-steps li {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+.ecom-next-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--at-navy);
+}
+
+.ecom-next-steps strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--at-text);
+  margin: 3px 0 3px;
+}
+
+.ecom-next-steps p {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--at-text-muted);
+}
+
+.ecom-next-steps code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--at-bg);
+  border: 1px solid var(--at-border);
+  color: var(--at-navy);
+  white-space: nowrap;
+}

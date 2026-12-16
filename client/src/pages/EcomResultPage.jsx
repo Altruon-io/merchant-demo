@@ -16,6 +16,8 @@ import { formatDisplayAmount, formatMoney } from "../utils/money.js";
 import { isValidTransactionId } from "../utils/transactionId.js";
 import TransactionDetails from "../components/TransactionDetails.jsx";
 import ProcessingOverlay from "../components/ProcessingOverlay.jsx";
+import DemoBar from "../components/DemoBar.jsx";
+import EcomNextSteps from "../components/EcomNextSteps.jsx";
 import { EcomBrand, ECOM_ACCENT } from "./EcomCheckoutPage.jsx";
 import "./CheckoutPage.css";
 import "./ResultPage.css";
@@ -85,6 +87,8 @@ export default function EcomResultPage() {
 
   return (
     <div className="result-page ecom-page" style={{ "--sf-primary": accent }}>
+      <DemoBar active="onetime" />
+
       <header className="checkout-header">
         <div className="checkout-header-inner">
           <EcomBrand brand={brand} />
@@ -152,6 +156,12 @@ export default function EcomResultPage() {
             )}
 
             <TransactionDetails details={details} oneTime />
+
+            <EcomNextSteps
+              transactionId={details?.transaction?.id || validTrxId}
+              customerId={details?.customer?.id}
+              variant={variant}
+            />
 
             <div className="result-actions fade-up">
               <Link to="/ecom" className="sf-button">

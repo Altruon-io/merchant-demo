@@ -131,7 +131,7 @@ export async function fetchEcomBasket({ currency } = {}) {
  * cards. `customerId` (optional) lets the checkout offer that customer's
  * saved cards. Returns { sessionId, amount, currency, availablePaymentMethods }.
  */
-export async function createEcomSession({ customer, customerId, branding, overrides, payload }) {
+export async function createEcomSession({ customer, customerId, paymentMethod, branding, overrides, payload }) {
   return handleResponse(
     await fetch("/api/ecom/session", {
       method: "POST",
@@ -139,6 +139,7 @@ export async function createEcomSession({ customer, customerId, branding, overri
       body: JSON.stringify({
         customer,
         customerId,
+        paymentMethod, // omitted → discovery: Altruon returns every routed method
         branding,
         overrides,
         payload, // an edited session body from the "View API call" panel, sent as-is
