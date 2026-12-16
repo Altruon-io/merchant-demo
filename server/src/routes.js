@@ -15,6 +15,10 @@
  *   POST /api/estimate          → price preview (subtotal / discount / tax)
  *   POST /api/session           → create an Altruon checkout session
  *   GET  /api/transactions/:id  → transaction report after payment
+ *
+ * One-time payments (the /ecom storefront, no billing connection):
+ *   GET  /api/ecom/basket       → the hard-coded basket + totals to display
+ *   POST /api/ecom/session      → create a one-time (type "onetime") session
  */
 
 import { Router } from "express";
@@ -25,6 +29,7 @@ import {
   getConfig,
   getTransactionDetails,
 } from "./altruonClient.js";
+import { ECOM_BASKET_ITEMS, ECOM_STORE, ECOM_TAX, computeTotals } from "./ecomBasket.js";
 
 export const router = Router();
 
@@ -147,7 +152,11 @@ router.get("/config", (_req, res) => {
  *
  *   - missing env values        → caught before any network call
  *   - network / DNS failure     → ALTRUON_DOMAIN is wrong
- *   - HTTP 401 / 403            → secret key invalid (or wrong tenant)
+ *   - 401 "Invalid or inactive  → secret key invalid (or wrong tenant)
+ *     secret key"
+ *   - other 401                 → key accepted, but the billing connection
+ *                                 isn't available on this tenant
+ *   - 403 without a JSON body   → request refused (e.g. it contains localhost)
  *   - other 4xx                 → credentials OK, but billing connection /
  *                                 plan id / currency need attention
  *   - 200                       → everything works (the probe session simply
@@ -156,6 +165,16 @@ router.get("/config", (_req, res) => {
  * Body (optional): { overrides: { billingConnectionId, planId, addonIds, currency } }
  * Response: { ok, checks: [{ id, label, ok, message }] }
  */
+/**
+ * True when Altruon refused the secret key itself: the error reads
+ * "Invalid or inactive secret key". Other 401s mean the key was accepted
+ * but the session refers to something not available on the tenant.
+ */
+function isSecretKeyRejection(error) {
+  if (error.status !== 401 && error.status !== 403) return false;
+  return /secret key/i.test(String(error.body?.error ?? error.message ?? ""));
+}
+
 router.post("/validate", async (req, res) => {
   const env = getConfig();
   const cfg = resolveCheckoutConfig(req.body?.overrides);
@@ -171,7 +190,7 @@ router.post("/validate", async (req, res) => {
   push("domain", "Altruon domain configured", Boolean(env.tenant),
     env.tenant ? "" : "Set ALTRUON_DOMAIN in server/.env (e.g. mycompany.sandbox.altruon.io)");
   push("billingConnectionId", "Billing connection id set", Boolean(cfg.billingConnectionId),
-    cfg.billingConnectionId ? "" : "Set BILLING_CONNECTION_ID (Dashboard → Integrations → Billing Providers)");
+    cfg.billingConnectionId ? "" : "Set BILLING_CONNECTION_ID (Dashboard → Settings → Billing Platforms, 'Connection ID')");
   push("planId", "Plan id set", Boolean(cfg.planId),
     cfg.planId ? "" : "Set PLAN_ID to an item price id from your billing provider");
 
@@ -199,10 +218,24 @@ router.post("/validate", async (req, res) => {
     if (error.status === null) {
       // fetch() itself failed → DNS / connectivity → wrong domain.
       push("api", "Altruon API reachable", false, error.message);
-    } else if (error.status === 401 || error.status === 403) {
+    } else if (isSecretKeyRejection(error)) {
       push("api", "Secret key accepted by Altruon", false,
-        "Altruon rejected the secret key (401). Check ALTRUON_SECRET_KEY and that it belongs " +
+        `Altruon rejected the secret key (${error.status}). Check ALTRUON_SECRET_KEY and that it belongs ` +
         `to the "${env.tenant}" tenant.`);
+    } else if (error.status === 403 && !error.body) {
+      // A 403 without Altruon's JSON error body: the request itself was refused.
+      push("api", "Altruon API reachable", false,
+        "The Altruon API refused the request (403). Hosted Altruon environments don't accept " +
+        "requests that contain localhost or 127.0.0.1.");
+    } else if (error.status === 401) {
+      // The key passed (a bad key reads "Invalid or inactive secret key"), so the 401 is about
+      // what the session refers to: most often a billing connection from another tenant.
+      push("api", "Secret key accepted by Altruon", true);
+      push("billingConnection", "Billing connection found on this tenant", false,
+        `Altruon accepted the secret key, but billing connection ${cfg.billingConnectionId} doesn't exist ` +
+        `on the "${env.tenant}" tenant, or isn't active. Copy the Connection ID from this tenant's ` +
+        "dashboard (Settings → Billing Platforms) into BILLING_CONNECTION_ID, or change it from the gear icon. " +
+        `If the connection is right, check that PLAN_ID exists on it and that ${cfg.currency} cards are routed.`);
     } else {
       // Credentials fine — the checkout configuration needs attention.
       push("api", "Checkout configuration accepted", false,
@@ -281,6 +314,7 @@ router.post("/session", async (req, res) => {
     req.body || {};
   const cfg = resolveCheckoutConfig(overrides);
   const addressPayload = buildBillingAddressPayload(country, billingAddress);
+  const effectiveRedirectUrl = demoRedirectUrl(redirectUrl, "/result");
 
   try {
     const data = await createSession({
@@ -290,7 +324,8 @@ router.post("/session", async (req, res) => {
       },
       // After a redirect flow (3-D Secure, bank login, ...) Altruon returns
       // the shopper to this URL with ?trx_id=<transaction id> appended.
-      redirectUrl,
+      // Left out when running on localhost against a hosted API (see demoRedirectUrl).
+      ...(effectiveRedirectUrl ? { redirectUrl: effectiveRedirectUrl } : {}),
       billingData: {
         billingPlatformId: cfg.billingConnectionId,
         lineItems: buildLineItems(cfg),
@@ -345,5 +380,154 @@ router.get("/transactions/:id", async (req, res) => {
     res.json(details);
   } catch (error) {
     sendAltruonError(res, error, "Failed to fetch transaction details.");
+  }
+});
+
+/* ──────────────────────────────────────────────────────────────────────────
+ * One-time payments — the /ecom storefront
+ *
+ * A one-time session sells a basket once: no billing connection, no plan, no
+ * subscription. Instead of `billingData` it carries `type: "onetime"`,
+ * `basketItems` and an optional `tax`, and Altruon computes the amount.
+ * The embedded component is the same one the subscription checkout uses;
+ * Altruon routes the charge through the one-time flow on its own.
+ *
+ * Requires the "One-time payments" feature on your Altruon site.
+ * ────────────────────────────────────────────────────────────────────────── */
+
+/*
+ * GET /api/ecom/basket — what the storefront displays.
+ * Response: { store, currency, items, tax, totals: { subtotal, tax, total } }
+ * Amounts are in MINOR units.
+ */
+router.get("/ecom/basket", (req, res) => {
+  const currency = resolveCheckoutConfig({ currency: req.query.currency }).currency;
+  res.json({
+    store: ECOM_STORE,
+    currency,
+    items: ECOM_BASKET_ITEMS,
+    tax: ECOM_TAX,
+    totals: computeTotals(),
+  });
+});
+
+/**
+ * Where Altruon sends the shopper back after a redirect (3-D Secure).
+ *
+ * Hosted Altruon environments don't accept requests that contain localhost
+ * or 127.0.0.1 (403), so a localhost demo talking to sandbox can't send its
+ * own address. Set DEMO_PUBLIC_URL (e.g. a tunnel
+ * URL) to send a reachable one: the page path is kept and only the host is
+ * swapped. Otherwise the redirect URL is left out (it is optional for
+ * embedded sessions). Against a local Altruon backend the localhost URL is
+ * fine and is kept.
+ *
+ * @param {string|undefined} requested URL the browser asked for
+ * @param {string} fallbackPath        page to use with DEMO_PUBLIC_URL when none was asked for
+ */
+function demoRedirectUrl(requested, fallbackPath) {
+  const publicUrl = (process.env.DEMO_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+  if (publicUrl) {
+    let path = fallbackPath;
+    try {
+      if (requested) path = new URL(requested).pathname;
+    } catch {
+      /* not a URL: keep the fallback */
+    }
+    return `${publicUrl}${path}`;
+  }
+  if (!requested) return undefined;
+  const { apiBaseUrl } = getConfig();
+  const isLocal = (url) => /^https?:\/\/(localhost|127\.0\.0\.1|[^/]*\.localhost\.internal)(:|\/|$)/i.test(url || "");
+  if (isLocal(requested) && !isLocal(apiBaseUrl)) {
+    console.warn(
+      "[demo] redirectUrl omitted: hosted Altruon environments don't accept localhost URLs. Set DEMO_PUBLIC_URL to send one."
+    );
+    return undefined;
+  }
+  return requested;
+}
+
+/*
+ * POST /api/ecom/session — create the one-time checkout session.
+ *
+ * Body: { customer?, customerId?, paymentMethod?, redirectUrl, branding?, overrides?, payload? }
+ * Response: { sessionId, amount, currency, availablePaymentMethods, request, response }
+ *
+ * customerId: an Altruon customer (from an earlier one-time payment). With it,
+ * the checkout lists the cards that customer saved, for a one-click checkout,
+ * and the payment is linked to the same customer instead of a new one.
+ *
+ * payload: the storefront's "View API call" panel can send an edited session
+ * body, which is posted to Altruon as-is (the secret key is still added here).
+ * `request` and `response` echo exactly what was sent and what Altruon
+ * answered, so the panel shows the real call, errors included.
+ *
+ * The default session is scoped to "card", so the embedded component shows
+ * the card form only.
+ */
+router.post("/ecom/session", async (req, res) => {
+  const { customer, customerId, paymentMethod, redirectUrl, branding, overrides, payload } = req.body || {};
+  const cfg = resolveCheckoutConfig(overrides);
+
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (customerId && !UUID.test(String(customerId).trim())) {
+    return res.status(400).json({ error: "customerId must be an Altruon customer UUID." });
+  }
+  if (paymentMethod !== undefined && !/^[a-z_]{2,32}$/.test(String(paymentMethod))) {
+    return res.status(400).json({ error: "paymentMethod must be a payment method name, e.g. card or googlepay." });
+  }
+  if (payload !== undefined && (payload === null || typeof payload !== "object" || Array.isArray(payload))) {
+    return res.status(400).json({ error: "payload must be a JSON object (the session creation body)." });
+  }
+
+  const effectiveRedirectUrl = demoRedirectUrl(redirectUrl, "/ecom/result");
+
+  const customerData = Object.fromEntries(
+    Object.entries({
+      email: customer?.email,
+      firstName: customer?.firstName,
+      lastName: customer?.lastName,
+    }).filter(([, value]) => value)
+  );
+
+  const body = payload ?? {
+    type: "onetime",
+    ...(customerId ? { customerId: String(customerId).trim() } : {}),
+    // No paymentMethod → Altruon lists every method routed for one-time payments
+    // (discovery). With one, the session and its component show only that method.
+    paymentData: { currency: cfg.currency, ...(paymentMethod ? { paymentMethod } : {}) },
+    // The exact basket the storefront shows (see ecomBasket.js).
+    basketItems: ECOM_BASKET_ITEMS,
+    tax: ECOM_TAX,
+    ...(effectiveRedirectUrl ? { redirectUrl: effectiveRedirectUrl } : {}),
+    ...(Object.keys(customerData).length ? { customerData } : {}),
+    styleCustomization: buildStyleCustomization(branding),
+  };
+
+  try {
+    const data = await createSession(body);
+
+    res.json({
+      sessionId: data.session_id,
+      amount: data.amount, // basket total in minor units, computed by Altruon
+      currency: data.currency,
+      availablePaymentMethods: data.payment_method
+        ? [{ payment_method: data.payment_method, gateway: data.gateway }]
+        : data.available_payment_methods ?? [],
+      request: body,
+      response: data,
+    });
+  } catch (error) {
+    if (error instanceof AltruonApiError) {
+      return res.status(error.status || 502).json({
+        error: error.message,
+        upstreamStatus: error.status,
+        details: error.body,
+        request: body,
+        response: error.body ?? { error: error.message },
+      });
+    }
+    sendAltruonError(res, error, "Failed to create the one-time checkout session.");
   }
 });

@@ -1,0 +1,149 @@
+/* EcomCheckoutPage — one-time purchase storefront (/ecom).
+   Builds on CheckoutPage.css and OrderSummary.css; only ecom additions here. */
+
+.ecom-brand {
+  gap: 10px;
+}
+
+.ecom-brand-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sf-primary);
+  color: #fff;
+}
+
+.ecom-brand-tagline {
+  font-size: 13px;
+  color: var(--sf-text-muted);
+  padding-left: 10px;
+  border-left: 1px solid var(--sf-border);
+}
+
+@media (max-width: 560px) {
+  .ecom-brand-tagline {
+    display: none;
+  }
+}
+
+/* Order summary */
+
+.ecom-summary h3 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.ecom-count {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sf-text-muted);
+}
+
+.ecom-summary-loading {
+  display: flex;
+  justify-content: center;
+  padding: 32px 0;
+  color: var(--sf-primary);
+}
+
+.ecom-items {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--sf-border);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ecom-item {
+  display: grid;
+  grid-template-columns: 64px 1fr auto;
+  gap: 14px;
+  align-items: center;
+}
+
+.ecom-thumb {
+  position: relative;
+  width: 64px;
+  height: 64px;
+}
+
+.ecom-thumb img {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--sf-border);
+  background: var(--sf-bg);
+  display: block;
+}
+
+.ecom-qty-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--sf-text-muted);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 2px var(--sf-surface);
+}
+
+.ecom-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ecom-item-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sf-text);
+}
+
+.ecom-item-meta {
+  font-size: 12.5px;
+  color: var(--sf-text-muted);
+}
+
+.ecom-item-amount {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ecom-free {
+  color: var(--sf-success);
+}
+
+.ecom-returning {
+  margin: -4px 0 18px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--sf-text);
+  background: color-mix(in srgb, var(--sf-primary) 10%, white);
+  border: 1px solid color-mix(in srgb, var(--sf-primary) 25%, white);
+}
+
+/* Next step under a failed session ("ask Altruon to enable…"). */
+.ecom-error-help {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+  opacity: 0.9;
+}

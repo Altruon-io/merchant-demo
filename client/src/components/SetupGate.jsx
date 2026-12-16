@@ -21,6 +21,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useDemoConfig } from "../context/DemoConfigContext.jsx";
 import { validateCredentials } from "../services/api.js";
 import "./SetupGate.css";
@@ -150,6 +151,24 @@ export default function SetupGate({ children }) {
                 Open the quick-start guide
               </a>
             </div>
+
+            {/* The one-time store doesn't need a billing connection or plan. */}
+            <Link to="/ecom" className="setup-alt">
+              <span className="setup-alt-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                  <path d="M6 7h12l-1.2 9.6a2 2 0 0 1-2 1.7H9.2a2 2 0 0 1-2-1.7L6 7Z" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                  <path d="M9 7a3 3 0 0 1 6 0" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+              </span>
+              <span className="setup-alt-text">
+                <strong>Only need one-time payments?</strong>
+                <span>
+                  The one-time store at <code>/ecom</code> needs only your keys, domain and currency. No billing
+                  connection or plan.
+                </span>
+              </span>
+              <span className="setup-alt-arrow" aria-hidden="true">→</span>
+            </Link>
 
             <div className="setup-docs">
               <span>Helpful docs:</span>

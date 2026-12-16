@@ -218,7 +218,7 @@ export function createSession(sessionPayload) {
 export function estimateSubscription(billingConnectionId, estimatePayload) {
   return altruonFetch(
     `/api/checkout/v1/${encodeURIComponent(billingConnectionId)}/estimate-subscription`,
-    { method: "POST", body: estimatePayload }
+    { method: "POST", body: estimatePayload, auth: true }
   );
 }
 

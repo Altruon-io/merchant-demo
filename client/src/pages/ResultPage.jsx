@@ -24,9 +24,14 @@ import { isValidTransactionId } from "../utils/transactionId.js";
 import TransactionDetails from "../components/TransactionDetails.jsx";
 import BrandMark from "../components/BrandMark.jsx";
 import ProcessingOverlay from "../components/ProcessingOverlay.jsx";
+import DemoBar from "../components/DemoBar.jsx";
 import "./ResultPage.css";
 
 /** Map Altruon transaction status → hero variant. */
+/** Re-reads while waiting for the subscription Altruon opens just after the payment. */
+const SUBSCRIPTION_POLL_ATTEMPTS = 6;
+const SUBSCRIPTION_POLL_INTERVAL_MS = 1500;
+
 function statusVariant(status) {
   const s = String(status || "").toLowerCase();
   if (s === "success" || s === "succeeded") return "success";
@@ -70,13 +75,34 @@ export default function ResultPage() {
     if (!validTrxId) return;
     let cancelled = false;
 
+    let timer = null;
+
     fetchTransaction(validTrxId)
-      .then((data) => !cancelled && setDetails(data))
+      .then((data) => {
+        if (cancelled) return;
+        setDetails(data);
+        // Altruon opens the subscription just after the payment returns, so the first read can
+        // come back without it. Re-read quietly for a few seconds (one-time payments never get one).
+        let attempts = 0;
+        const refresh = () => {
+          timer = setTimeout(() => {
+            fetchTransaction(validTrxId)
+              .then((next) => {
+                if (cancelled) return;
+                setDetails(next);
+                if (!next?.subscription && ++attempts < SUBSCRIPTION_POLL_ATTEMPTS) refresh();
+              })
+              .catch(() => {}); // keep showing the first read
+          }, SUBSCRIPTION_POLL_INTERVAL_MS);
+        };
+        if (statusVariant(data?.transaction?.status) === "success" && !data?.subscription) refresh();
+      })
       .catch((err) => !cancelled && setError(err.message || "Could not load the transaction."))
       .finally(() => !cancelled && setLoading(false));
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [validTrxId]);
 
@@ -86,6 +112,8 @@ export default function ResultPage() {
   return (
     <div className="result-page">
       {/* Same merchant-branded header as the checkout */}
+      <DemoBar active="subscription" />
+
       <header className="checkout-header">
         <div className="checkout-header-inner">
           <BrandMark brand={brand} />

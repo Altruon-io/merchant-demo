@@ -7,6 +7,10 @@
  *       <Routes>
  *         /        → CheckoutPage  (the MySaas storefront checkout)
  *         /result  → ResultPage    (post-payment transaction report)
+ *   /ecom          → EcomCheckoutPage (one-time basket purchase, no billing connection)
+ *   /ecom/result   → EcomResultPage   (order confirmation)
+ *   The /ecom pages skip SetupGate: its probe creates a SUBSCRIPTION session,
+ *   which needs a billing connection and plan that one-time payments don't use.
  *
  * The ConfigPanel (gear button) floats above every page so merchants can
  * tweak the Altruon settings and storefront branding at any time.
@@ -19,6 +23,8 @@ import SetupGate from "./components/SetupGate.jsx";
 import ConfigPanel from "./components/ConfigPanel.jsx";
 import CheckoutPage from "./pages/CheckoutPage.jsx";
 import ResultPage from "./pages/ResultPage.jsx";
+import EcomCheckoutPage from "./pages/EcomCheckoutPage.jsx";
+import EcomResultPage from "./pages/EcomResultPage.jsx";
 
 /**
  * Applies the active storefront primary color as a CSS variable so the whole
@@ -39,12 +45,21 @@ export default function App() {
   return (
     <DemoConfigProvider>
       <BrandStyler>
-        <SetupGate>
-          <Routes>
-            <Route path="/" element={<CheckoutPage />} />
-            <Route path="/result" element={<ResultPage />} />
-          </Routes>
-        </SetupGate>
+        <Routes>
+          <Route path="/ecom" element={<EcomCheckoutPage />} />
+          <Route path="/ecom/result" element={<EcomResultPage />} />
+          <Route
+            path="*"
+            element={
+              <SetupGate>
+                <Routes>
+                  <Route path="/" element={<CheckoutPage />} />
+                  <Route path="/result" element={<ResultPage />} />
+                </Routes>
+              </SetupGate>
+            }
+          />
+        </Routes>
         {/* Rendered outside the gate so merchants can fix overridable
             settings (billing connection, plan, ...) even when validation
             fails — only .env secrets require a server restart. */}

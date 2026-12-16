@@ -165,3 +165,59 @@
 .setup-docs a:hover {
   text-decoration: underline;
 }
+
+/* "Only need one-time payments?" — shortcut to /ecom. */
+.setup-alt {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+  padding: 14px 16px;
+  border: 1px solid var(--at-border);
+  border-radius: var(--radius);
+  background: var(--at-bg);
+  color: var(--at-text);
+  text-decoration: none;
+  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+}
+
+.setup-alt:hover {
+  border-color: color-mix(in srgb, var(--at-green) 45%, var(--at-border));
+  background: color-mix(in srgb, var(--at-green) 5%, white);
+}
+
+.setup-alt-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--at-green-dark);
+  background: color-mix(in srgb, var(--at-green) 12%, white);
+}
+
+.setup-alt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--at-text-muted);
+}
+
+.setup-alt-text strong {
+  font-size: 14px;
+  color: var(--at-text);
+}
+
+.setup-alt-arrow {
+  margin-left: auto;
+  font-size: 18px;
+  color: var(--at-green-dark);
+  transition: transform 0.15s;
+}
+
+.setup-alt:hover .setup-alt-arrow {
+  transform: translateX(3px);
+}
