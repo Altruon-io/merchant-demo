@@ -156,7 +156,7 @@ router.get("/config", (_req, res) => {
  *     secret key"
  *   - other 401                 → key accepted, but the billing connection
  *                                 isn't available on this tenant
- *   - 403 without a JSON body   → request refused (e.g. it contains localhost)
+ *   - 403 without a JSON body   → request refused before reaching the API
  *   - other 4xx                 → credentials OK, but billing connection /
  *                                 plan id / currency need attention
  *   - 200                       → everything works (the probe session simply
@@ -225,8 +225,8 @@ router.post("/validate", async (req, res) => {
     } else if (error.status === 403 && !error.body) {
       // A 403 without Altruon's JSON error body: the request itself was refused.
       push("api", "Altruon API reachable", false,
-        "The Altruon API refused the request (403). Hosted Altruon environments don't accept " +
-        "requests that contain localhost or 127.0.0.1.");
+        "The Altruon API refused the request (403). If you run the demo locally against a hosted " +
+        "environment, see \"Running locally against the sandbox\" in the README.");
     } else if (error.status === 401) {
       // The key passed (a bad key reads "Invalid or inactive secret key"), so the 401 is about
       // what the session refers to: most often a billing connection from another tenant.
@@ -414,10 +414,9 @@ router.get("/ecom/basket", (req, res) => {
 /**
  * Where Altruon sends the shopper back after a redirect (3-D Secure).
  *
- * Hosted Altruon environments don't accept requests that contain localhost
- * or 127.0.0.1 (403), so a localhost demo talking to sandbox can't send its
- * own address. Set DEMO_PUBLIC_URL (e.g. a tunnel
- * URL) to send a reachable one: the page path is kept and only the host is
+ * Hosted Altruon environments need a public redirect URL, so a localhost
+ * demo talking to sandbox doesn't send its own address. Set DEMO_PUBLIC_URL
+ * (e.g. a tunnel URL) to send a reachable one: the page path is kept and only the host is
  * swapped. Otherwise the redirect URL is left out (it is optional for
  * embedded sessions). Against a local Altruon backend the localhost URL is
  * fine and is kept.
@@ -441,7 +440,7 @@ function demoRedirectUrl(requested, fallbackPath) {
   const isLocal = (url) => /^https?:\/\/(localhost|127\.0\.0\.1|[^/]*\.localhost\.internal)(:|\/|$)/i.test(url || "");
   if (isLocal(requested) && !isLocal(apiBaseUrl)) {
     console.warn(
-      "[demo] redirectUrl omitted: hosted Altruon environments don't accept localhost URLs. Set DEMO_PUBLIC_URL to send one."
+      "[demo] redirectUrl omitted: hosted Altruon environments need a public URL. Set DEMO_PUBLIC_URL to send one."
     );
     return undefined;
   }

@@ -231,9 +231,8 @@ The demo stops at the result page. A real store also needs to:
 
 ## Running locally against the sandbox
 
-The hosted sandbox API refuses any request that contains `localhost` or
-`127.0.0.1` (HTTP 403 with an HTML page). So when the demo runs on localhost
-against a hosted API, both checkouts leave out `redirectUrl`.
+Hosted Altruon environments need a public `redirectUrl`. So when the demo runs
+on localhost against a hosted API, both checkouts leave out `redirectUrl`.
 
 Normal card payments are not affected, but a payment that needs a 3-D Secure
 redirect will not come back to the result page. To fix this, expose the demo
@@ -300,7 +299,7 @@ npm start       # Express serves the API and the built frontend on :4242
 | `/ecom`: *"One-time payments are not enabled for this site"* | Ask your Altruon contact to enable one-time payments for your site |
 | `/ecom`: *"No active payment routing configured for currency…"* | Route cards for `CURRENCY` in Dashboard → Routing |
 | `/ecom`: saved cards don't show | The customer hasn't saved a card yet, or the card route for the currency doesn't store cards in the Altruon vault |
-| HTML 403 from a hosted sandbox | The request contains `localhost`. See [Running locally against the sandbox](#running-locally-against-the-sandbox) |
+| Setup check: *"The Altruon API refused the request (403)"* | Running locally against a hosted environment? See [Running locally against the sandbox](#running-locally-against-the-sandbox) |
 
 ## Security checklist (for your real integration)
 
